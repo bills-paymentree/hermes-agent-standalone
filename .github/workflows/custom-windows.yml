@@ -1,0 +1,37 @@
+name: Custom Hermes Windows x64
+on:
+  push:
+    branches: [build/hermes-custom-windows-x64]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      HERMES_DESKTOP_VARIANT: bundled
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/desktop run build
+      - run: pnpm --dir apps/desktop run payload
+      - run: pnpm --dir apps/desktop run builder --dir --publish never
+      - name: Verify packaged desktop and agent
+        shell: pwsh
+        run: |
+          $root = 'apps/desktop/release/win-unpacked'
+          if (!(Get-ChildItem "$root/*.exe") -or !(Test-Path "$root/resources/app.asar") -or !(Test-Path "$root/resources/agent-payload/manifest.json")) { throw 'Incomplete package' }
+          Get-ChildItem "$root/*.exe" | Get-FileHash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hermes-Custom-Windows-x64
+          path: apps/desktop/release/win-unpacked/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
