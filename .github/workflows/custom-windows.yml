@@ -19,8 +19,8 @@ jobs:
         with:
           toolchain: all
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir apps/desktop run build
       - run: pnpm --dir apps/desktop run payload
+      - run: pnpm --dir apps/desktop run build
       - run: pnpm --dir apps/desktop run builder --dir --publish never
       - name: Verify packaged desktop and agent
         shell: pwsh
