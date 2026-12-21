@@ -24,3 +24,7 @@ The executable is unsigned. Verify the build source and executable hash in the A
 Run build.ps1 on Windows to compile, test control matching and smoke-test the form. Before rollout, check on a fresh Windows account with stock Hermes. Verify the selected chat, start and stop dictation, inspect the draft, send a test message, read and stop its reply, switch agents and repeat. Check focus loss, scaling, sign-in restart, updates and removal. Do not assume desktop compatibility until this passes.
 
 Controls.cs is independent of Windows. Toolbar.cs implements window tracking, accessibility, UI and installation. A future Linux adapter needs AT-SPI and desktop-specific positioning and startup support.
+
+## Installation by a local Hermes agent
+
+With authenticated GitHub CLI and Windows script permission, retrieve toolbar/setup.ps1 from branch accessibility/toolbar-windows. Review and run it as the current user. It downloads preview 1 from Actions run 50904137786 and checks the executable SHA-256 before installing. The artifact expires January 20, 2027. After expiry use build.ps1 and out/install.cmd from this project. Update the pinned run and hash together for future releases.
