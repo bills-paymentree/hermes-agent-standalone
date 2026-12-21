@@ -1,0 +1,26 @@
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+$fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+$wpf = "$fx\WPF"
+New-Item -ItemType Directory -Force out | Out-Null
+& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /out:out\Toolbar.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\WindowsBase.dll" Toolbar.cs Controls.cs
+if ($LASTEXITCODE) { throw 'Build failed' }
+foreach ($arg in '--test','--smoke') {
+    $p = Start-Process "$PSScriptRoot\out\Toolbar.exe" -ArgumentList $arg -PassThru
+    if (!$p.WaitForExit(20000)) { $p.Kill(); throw "Timeout $arg" }
+    if ($p.ExitCode) { throw "Failed $arg" }
+    Write-Host "Passed $arg"
+}
+Copy-Item README.md out
+foreach ($verb in 'install','uninstall') {
+    @"
+@echo off
+start "" /wait "%~dp0Toolbar.exe" --$verb
+if errorlevel 1 (
+ echo Close the toolbar from its right-click menu and retry.
+ pause
+ exit /b 1
+)
+"@ | Set-Content -Encoding Ascii "out\$verb.cmd"
+}
+Get-FileHash out\Toolbar.exe

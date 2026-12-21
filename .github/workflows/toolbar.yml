@@ -1,0 +1,25 @@
+name: Accessibility Toolbar Windows
+on:
+  push:
+    branches: [accessibility/toolbar-windows]
+    paths: ['toolbar/**', '.github/workflows/toolbar.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: toolbar
+      - shell: powershell
+        run: ./toolbar/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hermes-Accessibility-Toolbar-1.00-preview-Windows-x64
+          path: toolbar/out/
+          if-no-files-found: error
+          retention-days: 30
