@@ -19,6 +19,7 @@ jobs:
         with:
           toolchain: all
       - run: pnpm install --frozen-lockfile
+      - run: node scripts/build/electron-runtime.mjs --source .
       - run: pnpm --dir apps/desktop run payload
       - run: pnpm --dir apps/desktop run build
       - run: pnpm --dir apps/desktop run builder --dir --publish never
