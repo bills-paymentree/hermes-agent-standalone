@@ -36,7 +36,9 @@ sealed class Bar : Form {
         if(args.Length==2 && args[0]=="--lease")return Audio.Lease(args[1]);
         if(args.Length==1 && args[0]=="--speak")return Audio.Speak();
         if(args.Length==2 && args[0]=="--probe")return Audio.Probe(args[1]);
-        if(args.Length>0 && args[0]=="--test") { ControlsPolicy.Test(); Audio.Test(); return 0; }
+        if(args.Length>0 && args[0]=="--test") { ControlsPolicy.Test(); Audio.Test();
+            if(!IsHermesProcess("Hermes") || !IsHermesProcess("Hermes Agent") || !IsHermesProcess("hermes agent") || IsHermesProcess("Hermes Agent Helper") || IsHermesProcess("OtherHermes")) throw new InvalidOperationException("Hermes process detection failed");
+            return 0; }
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         bool first;
@@ -112,10 +114,14 @@ sealed class Bar : Form {
         for(int i=0;i<3;i++) buttons[i].SetBounds(i*w+2,40,w-4,h);
     }
     int WidthForDpi() { using(var g=CreateGraphics()) return (int)(570*g.DpiX/96); }
+    static bool IsHermesProcess(string processName) {
+        return String.Equals(processName,"Hermes",StringComparison.OrdinalIgnoreCase) ||
+               String.Equals(processName,"Hermes Agent",StringComparison.OrdinalIgnoreCase);
+    }
     static bool IsHermes(IntPtr h) {
         if(h==IntPtr.Zero || IsIconic(h)) return false;
         uint pid; GetWindowThreadProcessId(h,out pid);
-        try { using(var p=Process.GetProcessById((int)pid)) return p.ProcessName.Equals("Hermes",StringComparison.OrdinalIgnoreCase); }
+        try { using(var p=Process.GetProcessById((int)pid)) return IsHermesProcess(p.ProcessName); }
         catch { return false; }
     }
     void Notice(string s) { info.Text=s; messageUntil=DateTime.UtcNow.AddSeconds(3); }
