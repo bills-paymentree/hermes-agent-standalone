@@ -14,4 +14,4 @@ $bar | Stop-Process -Force
 $bar.WaitForExit()
 $p = Start-Process "$PSScriptRoot\out\Toolbar.exe" -ArgumentList '--uninstall' -PassThru
 if (!$p.WaitForExit(15000) -or $p.ExitCode -or (Test-Path $target) -or (Get-ItemProperty $key -Name $name -ErrorAction SilentlyContinue)) { throw 'Uninstall failed' }
-Write-Host 'Passed verified download, install, startup registration, process launch and uninstall'
+Write-Host 'Passed fresh build, install, startup registration, process launch and uninstall'

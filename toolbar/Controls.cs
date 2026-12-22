@@ -1,38 +1,49 @@
 using System;
 using System.Collections.Generic;
-
-// The platform adapter supplies accessible names in document order.
 public static class ControlsPolicy {
-    public static int Find(List<string> names, string action) {
-        string[] choices;
-        switch(action) {
-            case "Mic": choices = new[]{"Turn off dictation","Stop dictation","Dictate","Voice dictation"}; break;
-            case "Send": choices = new[]{"Stop and send","Send","Send message"}; break;
-            case "Read": choices = new[]{"Stop reading","Read aloud"}; break;
-            default: return -1;
+ public static int Unique(List<string> names,params string[] options) {
+    int hit=-1;
+    for(int i=0;i<names.Count;i++) foreach(string o in options)
+        if(String.Equals(names[i],o,StringComparison.OrdinalIgnoreCase)){
+            if(hit!=-1)return -2;
+            hit=i;
         }
-        foreach(string label in choices) {
-            int index = names.LastIndexOf(label);
-            if(index<0) continue;
-            if(label!="Read aloud" && names.IndexOf(label)!=index) return -1;
-            return index;
-        }
-        return -1;
-    }
-    public static void Test() {
-        Check("Mic",0,"Dictate","Send");
-        Check("Mic",1,"Dictate","Turn off dictation");
-        Check("Mic",0,"Stop dictation","Stop and send");
-        Check("Send",1,"Stop dictation","Stop and send");
-        Check("Send",-1,"Stop","Queue message","Send to agent");
-        Check("Send",-1,"Send","Send");
-        Check("Send",1,"Dictate","Send");
-        Check("Read",2,"Read aloud","Send","Read aloud");
-        Check("Read",0,"Stop reading","Read aloud");
-        Check("Read",-1,"Read replies aloud");
-        Check("Mic",-1,"Cancel dictation");
-    }
-    static void Check(string action,int expected,params string[] names) {
-        if(Find(new List<string>(names),action)!=expected) throw new Exception(action);
-    }
+    return hit;
+ }
+ public static int Start(List<string> n){return Unique(n,"Dictate","Start dictation","Voice dictation","Voice input","Start voice input");}
+ public static int Stop(List<string> n){return Unique(n,"Stop dictation","Turn off dictation");}
+ public static int Send(List<string> n){return Unique(n,"Send","Send message");}
+ public static void Test(){
+    var n=new List<string>{"Dictate","Send","Stop and send","Send to agent"};
+    Check(Start(n)==0 && Send(n)==1 && Stop(n)==-1);
+    n.Add("Send message");Check(Send(n)==-2);
+    Check(Stop(new List<string>{"Stop dictation"})==0);
+    Check(Start(new List<string>{"Start voice conversation"})==-1);
+    var t=new Take();t.Begin("a","before");t.Update("a","before",true,false);
+    Check(t.Recording);t.Update("a","before",false,true);Check(!t.Ready);
+    t.Update("a","draft",false,false);Check(t.Ready);
+    t.Update("b","draft",false,false);Check(!t.Ready);
+    t.Begin("b","");t.Update("b","",false,false);Check(!t.Ready);
+    t.Update("b","",true,false);t.Update("b","",false,false);Check(!t.Ready);
+    t.Update("b","review",false,false);Check(t.Ready);t.Reset();Check(!t.Ready);
+ }
+ static void Check(bool ok){if(!ok)throw new Exception("Toolbar policy failed");}
+}
+public sealed class Take {
+ string owner,before;
+ DateTime limit;
+ public bool Recording,Waiting,Ready;
+ public void Reset(){owner=null;observed=false; Recording=Waiting=Ready=false;}
+ public void Begin(string id,string draft){Reset();owner=id;before=draft;Waiting=true;limit=DateTime.UtcNow.AddSeconds(12);}
+ public void Update(string id,string draft,bool recording,bool transcribing){
+    if(owner==null)return;
+    if(owner!=id || id==null || draft==null){Reset();return;}
+    if(recording){observed=true;Recording=true;Waiting=Ready=false;limit=DateTime.UtcNow.AddSeconds(90);return;}
+    if(Recording){Recording=false;Waiting=true;limit=DateTime.UtcNow.AddSeconds(90);}
+    if(Waiting && DateTime.UtcNow>limit){Reset();return;}
+    if(transcribing){Ready=false;Waiting=true;return;}
+    if(Ready && String.IsNullOrWhiteSpace(draft)){Reset();return;}
+    if(Waiting && draft!=before && !String.IsNullOrWhiteSpace(draft) && observed){Ready=true;Waiting=false;}
+ }
+ bool observed;
 }

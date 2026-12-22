@@ -8,8 +8,8 @@ using System.Threading;
 using System.Windows.Automation;
 using System.Windows.Forms;
 using Microsoft.Win32;
-[assembly:System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly:System.Reflection.AssemblyInformationalVersion("1.00-preview.1")]
+[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyInformationalVersion("1.10-rc1")]
 
 sealed class Bar : Form {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -32,6 +32,7 @@ sealed class Bar : Form {
     const string runKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     const string name="HermesAccessibilityToolbar";
     [STAThread] static int Main(string[] args) {
+        if(args.Length==0 && Path.GetFileName(Application.ExecutablePath).Equals("Install-Toolbar.exe",StringComparison.OrdinalIgnoreCase))args=new[]{"--install"};
         if(args.Length>0 && args[0]=="--test") { ControlsPolicy.Test(); return 0; }
         SetProcessDPIAware();
         Application.EnableVisualStyles();
@@ -64,18 +65,18 @@ sealed class Bar : Form {
         return 0;
     }
     Bar() {
-        Text="Hermes Accessibility Toolbar 1.00 preview";
+        Text="Hermes Accessibility Toolbar 1.10 RC1";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None; StartPosition=FormStartPosition.Manual;
         TopMost=true; BackColor=Color.FromArgb(18,22,30);
-        string[] actions={"Mic","Send","Read"};
+        string[] actions={"READ","MIC","DESKTOP"};
         for(int i=0;i<3;i++) {
             string action=actions[i];
             var b=buttons[i]=new Button();
             b.Text=action; b.AccessibleName=action; b.ForeColor=Color.White;
             b.FlatStyle=FlatStyle.Flat; b.FlatAppearance.BorderSize=2;
-            b.BackColor=new[]{Color.DarkGreen,Color.MidnightBlue,Color.Indigo}[i];
-            b.Font=new Font("Segoe UI",21,FontStyle.Bold);
+            b.BackColor=new[]{Color.Black,Color.Black,Color.Black}[i];
+            b.Font=new Font("Segoe UI",18,FontStyle.Bold);
             b.Click+=delegate { Scan(action); };
             Controls.Add(b);
         }
@@ -84,11 +85,14 @@ sealed class Bar : Form {
         info.TextAlign=ContentAlignment.MiddleCenter;
         Controls.Add(info);
         var menu=new ContextMenuStrip();
+        menu.Items.Add("Reset (keep draft)",null,delegate { ResetBar(); });
         menu.Items.Add("Exit toolbar",null,delegate { Close(); });
         ContextMenuStrip=menu;
+        info.Click+=delegate { ResetBar(); };
+        info.AccessibleName="Reset toolbar and keep draft";
         PositionBar(Screen.PrimaryScreen);
-        clock.Interval=900; clock.Tick+=delegate { Scan(null); }; clock.Start();
-        FormClosed+=delegate { clock.Dispose(); menu.Dispose(); };
+        clock.Interval=500; clock.Tick+=delegate { Scan(null); }; clock.Start();
+        FormClosed+=delegate { clock.Dispose();reader.Dispose(); menu.Dispose(); };
     }
     void PositionBar(Screen screen) {
         var r=screen.WorkingArea;
@@ -105,48 +109,122 @@ sealed class Bar : Form {
         catch { return false; }
     }
     void Notice(string s) { info.Text=s; messageUntil=DateTime.UtcNow.AddSeconds(3); }
-    void Scan(string action) {
-        if(busy) { if(action!=null) Notice("Busy - press again"); return; }
-        IntPtr h=GetForegroundWindow();
-        if(!IsHermes(h)) {
-            Hide(); last=IntPtr.Zero; return;
+    readonly Take take=new Take();
+    readonly System.Speech.Synthesis.SpeechSynthesizer reader=new System.Speech.Synthesis.SpeechSynthesizer();
+    int epoch;
+    void ResetBar(){epoch++;take.Reset();reader.SpeakAsyncCancelAll();Notice("Reset - draft retained. Check microphone.");}
+    static string Selected(AutomationElement root){
+        var elements=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty,true));
+        foreach(AutomationElement e in elements){
+            if(e.Current.IsOffscreen || e.Current.IsPassword)continue;
+            object p;if(!e.TryGetCurrentPattern(TextPattern.Pattern,out p))continue;
+            var tp=(TextPattern)p;
+            if(tp.SupportedTextSelection==SupportedTextSelection.None)continue;
+            foreach(var range in tp.GetSelection()){
+                string text=range.GetText(-1);
+                if(!String.IsNullOrWhiteSpace(text))return text;
+            }
         }
-        if(last!=h) { PositionBar(Screen.FromHandle(h)); last=h; Show(); }
+        return null;
+    }
+    static string Draft(AutomationElement e){
+        if(e==null || e.Current.IsPassword)return null;
+        object p;
+        if(e.TryGetCurrentPattern(ValuePattern.Pattern,out p))return ((ValuePattern)p).Current.Value;
+        if(e.TryGetCurrentPattern(TextPattern.Pattern,out p))return ((TextPattern)p).DocumentRange.GetText(-1);
+        return null;
+    }
+    void Scan(string action) {
+        if(busy){if(action!=null)Notice("Checking Hermes - please press again");return;}
+        IntPtr h=GetForegroundWindow();
+        if(!IsHermes(h)){Hide();last=IntPtr.Zero;take.Reset();return;}
+        if(last!=h){take.Reset();PositionBar(Screen.FromHandle(h));last=h;Show();}
+        if(action=="DESKTOP"){
+            try{Type shell=Type.GetTypeFromProgID("Shell.Application");
+                object obj=Activator.CreateInstance(shell);
+                try{shell.InvokeMember("ToggleDesktop",System.Reflection.BindingFlags.InvokeMethod,null,obj,null);}
+                finally{Marshal.ReleaseComObject(obj);}
+            }catch{Notice("Desktop unavailable");}return;
+        }
+        if(action=="READ" && reader.State==System.Speech.Synthesis.SynthesizerState.Speaking){
+            reader.Pause();Notice("Paused");return;
+        }
         busy=true;
+        int token=epoch;
         ThreadPool.QueueUserWorkItem(delegate {
-            string status=null; bool recording=false,reading=false;
-            try {
+            string status=null,selection=null,id=null,draft=null;
+            bool recording=false,wait=false;
+            var names=new List<string>();
+            var els=new List<AutomationElement>();
+            AutomationElement editor=null;
+            try{
                 var root=AutomationElement.FromHandle(h);
-                var condition=new AndCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
-                    new PropertyCondition(AutomationElement.IsEnabledProperty,true),
-                    new PropertyCondition(AutomationElement.IsOffscreenProperty,false));
-                var cache=new CacheRequest(); cache.Add(AutomationElement.NameProperty);
-                AutomationElementCollection els;
-                using(cache.Activate()) els=root.FindAll(TreeScope.Descendants,condition);
-                var names=new List<string>();
-                foreach(AutomationElement el in els) names.Add(el.Cached.Name);
-                recording=names.Contains("Turn off dictation")||names.Contains("Stop dictation");
-                reading=names.Contains("Stop reading");
-                if(action!=null) {
-                    int index=ControlsPolicy.Find(names,action);
-                    object pattern;
-                    if(index<0) status=action+" unavailable - check the chat";
-                    else if(!els[index].TryGetCurrentPattern(InvokePattern.Pattern,out pattern)) status="Control unavailable";
-                    else if(GetForegroundWindow()!=h || !IsHermes(h) || els[index].Current.Name!=names[index]) status="Chat changed - try again";
-                    else { ((InvokePattern)pattern).Invoke(); status=names[index]+" requested"; }
-                } else if(ControlsPolicy.Find(names,"Mic")<0 && !recording) status="Open chat or check voice settings";
-            } catch { status="Cannot reach Hermes controls"; }
-            try { BeginInvoke((Action)delegate {
+                var condition=new AndCondition(new PropertyCondition(AutomationElement.IsOffscreenProperty,false),
+                    new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit)));
+                var cache=new CacheRequest();
+                cache.Add(AutomationElement.NameProperty);cache.Add(AutomationElement.ControlTypeProperty);
+                cache.Add(AutomationElement.IsEnabledProperty);
+                int edits=0;
+                AutomationElementCollection all;
+                using(cache.Activate())all=root.FindAll(TreeScope.Descendants,condition);
+                foreach(AutomationElement el in all){
+                    if(el.Cached.ControlType==ControlType.Edit){
+                        if(el.Cached.IsEnabled && !el.Current.IsPassword){editor=el;edits++;}
+                        continue;
+                    }
+                    string name=el.Cached.Name;
+                    if(name=="Transcribing dictation" || name=="Transcribing" || name=="Transcribing...")wait=true;
+                    if(el.Cached.IsEnabled){els.Add(el);names.Add(name);}
+                }
+                recording=ControlsPolicy.Stop(names)!=-1;
+                if(edits==1){
+                    draft=Draft(editor);
+                    id=h.ToString()+"|"+root.Current.Name+"|"+String.Join(".",editor.GetRuntimeId());
+                }
+                if(action=="READ" && !recording && !wait)selection=Selected(root);
+            }catch{status="Cannot read Hermes controls";}
+            try{BeginInvoke((Action)delegate {
                 busy=false;
-                if(GetForegroundWindow()!=h) { Hide(); last=IntPtr.Zero; return; }
-                buttons[0].Text=recording?"Stop mic":"Mic";
-                buttons[0].BackColor=recording?Color.DarkRed:Color.DarkGreen;
-                buttons[2].Text=reading?"Stop read":"Read";
-                foreach(var b in buttons) b.AccessibleName=b.Text;
-                if(action!=null) Notice(status);
-                else if(DateTime.UtcNow>=messageUntil) info.Text=status??(recording?"Recording":reading?"Reading":"Hermes");
-            }); } catch(InvalidOperationException) {}
+                if(token!=epoch)return;
+                if(GetForegroundWindow()!=h || !IsHermes(h)){Hide();last=IntPtr.Zero;take.Reset();return;}
+                if(status!=null){take.Reset();Notice(status);return;}
+                try{
+                    take.Update(id,draft,recording,wait);
+                    if(recording && reader.State!=System.Speech.Synthesis.SynthesizerState.Ready)reader.SpeakAsyncCancelAll();
+                    if(action=="READ"){
+                        if(recording || wait || take.Waiting)Notice("Finish dictation first");
+                        else if(reader.State==System.Speech.Synthesis.SynthesizerState.Paused)reader.Resume();
+                        else if(selection==null)Notice("Highlight text in Hermes first");
+                        else reader.SpeakAsync(selection);
+                    }
+                    if(action=="MIC"){
+                        bool send=take.Ready && !wait && !recording;
+                        int i=recording?ControlsPolicy.Stop(names):send?ControlsPolicy.Send(names):ControlsPolicy.Start(names);
+                        object pattern;
+                        if(wait || take.Waiting)Notice("Waiting for dictation - click status to reset");
+                        else if(!recording && reader.State!=System.Speech.Synthesis.SynthesizerState.Ready)Notice("Reset or finish reading first");
+                        else if(i<0 || !els[i].TryGetCurrentPattern(InvokePattern.Pattern,out pattern))Notice("No unique control - check Hermes");
+                        else if(!recording && (id==null || draft==null))Notice("Cannot identify the chat editor");
+                        else if(els[i].Current.Name!=names[i] || !els[i].Current.IsEnabled ||
+                            (send && (Draft(editor)!=draft || id!=h.ToString()+"|"+AutomationElement.FromHandle(h).Current.Name+"|"+String.Join(".",editor.GetRuntimeId()))) ||
+                            GetForegroundWindow()!=h){take.Reset();Notice("Chat changed - review again");}
+                        else{
+                            if(send)take.Reset();
+                            else if(!recording)take.Begin(id,draft);
+                            ((InvokePattern)pattern).Invoke();
+                            Notice(send?"Send requested - check Hermes":recording?"Stopping microphone":"Starting microphone");
+                        }
+                    }
+                    bool playing=reader.State==System.Speech.Synthesis.SynthesizerState.Speaking;
+                    bool paused=reader.State==System.Speech.Synthesis.SynthesizerState.Paused;
+                    buttons[0].Text=playing?"PAUSE":paused?"RESUME":"READ";
+                    buttons[1].Text=recording?"MIC ON":wait||take.Waiting?"WAIT":take.Ready?"SEND":"MIC";
+                    buttons[1].BackColor=recording?Color.DarkRed:take.Ready?Color.DarkGreen:Color.Black;
+                    foreach(var b in buttons)b.AccessibleName=b.Text;
+                    if(DateTime.UtcNow>=messageUntil)info.Text=(recording?"Recording":take.Ready?"Review draft":playing?"Reading":paused?"Paused":"Hermes")+"  |  Click here to reset";
+                }catch{take.Reset();Notice("Action failed - check Hermes");}
+            });}catch(InvalidOperationException){}
         });
     }
 }
