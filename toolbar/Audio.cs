@@ -21,6 +21,36 @@ sealed class Audio : IDisposable {
         gate.ReleaseMutex();Owner=Mode.Idle;
     }
     public void Dispose(){Leave(Owner);gate.Dispose();}
+    const string StopName=@"Local\HermesToolbar.Stop.v1";
+    public static bool HermesSpeech(bool stop){
+        EventWaitHandle e;
+        if(!EventWaitHandle.TryOpenExisting(StopName,out e))return false;
+        using(e){if(stop)e.Set();return true;}
+    }
+    // IPC child reads only lifetime information. No chat or microphone data.
+    public static int Lease(string kind){
+        using(var input=new System.IO.StreamReader(Console.OpenStandardInput()))
+        using(var output=new System.IO.StreamWriter(Console.OpenStandardOutput())){
+            output.AutoFlush=true;
+            using(var a=new Audio("v1")){
+                bool mic=kind=="mic";
+                if(!mic && kind!="speech")return 9;
+                var closed=new ManualResetEvent(false);
+                var watcher=new Thread(delegate(){try{input.ReadLine();}finally{closed.Set();}});
+                watcher.IsBackground=true;watcher.Start();
+                while(!a.Enter(mic?Mode.Microphone:Mode.Speaker,100)){
+                    if(closed.WaitOne(0))return 0;
+                }
+                if(closed.WaitOne(0))return 0;
+                using(var stop=mic?null:new EventWaitHandle(false,EventResetMode.AutoReset,StopName)){
+                    output.WriteLine("ready");
+                    if(!mic && WaitHandle.WaitAny(new WaitHandle[]{closed,stop})==1)output.WriteLine("stop");
+                    closed.WaitOne();
+                }
+            }
+        }
+        return 0;
+    }
     public static int Speak(){
         try{
             string text=new System.IO.StreamReader(Console.OpenStandardInput(),System.Text.Encoding.UTF8).ReadToEnd();

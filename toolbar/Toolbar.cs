@@ -9,7 +9,7 @@ using System.Windows.Automation;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly:System.Reflection.AssemblyInformationalVersion("1.10-rc2")]
+[assembly:System.Reflection.AssemblyInformationalVersion("1.10-rc3")]
 
 sealed class Bar : Form {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -33,6 +33,7 @@ sealed class Bar : Form {
     const string name="HermesAccessibilityToolbar";
     [STAThread] static int Main(string[] args) {
         if(args.Length==0 && Path.GetFileName(Application.ExecutablePath).Equals("Install-Toolbar.exe",StringComparison.OrdinalIgnoreCase))args=new[]{"--install"};
+        if(args.Length==2 && args[0]=="--lease")return Audio.Lease(args[1]);
         if(args.Length==1 && args[0]=="--speak")return Audio.Speak();
         if(args.Length==2 && args[0]=="--probe")return Audio.Probe(args[1]);
         if(args.Length>0 && args[0]=="--test") { ControlsPolicy.Test(); Audio.Test(); return 0; }
@@ -67,7 +68,7 @@ sealed class Bar : Form {
         return 0;
     }
     Bar() {
-        Text="Hermes Accessibility Toolbar 1.10 RC2";
+        Text="Hermes Accessibility Toolbar 1.10 RC3";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None; StartPosition=FormStartPosition.Manual;
         TopMost=true; BackColor=Color.FromArgb(18,22,30);
@@ -122,9 +123,11 @@ sealed class Bar : Form {
     readonly System.Speech.Synthesis.SpeechSynthesizer reader=new System.Speech.Synthesis.SpeechSynthesizer();
     readonly Audio audio=new Audio("v1");
     System.Speech.Synthesis.Prompt active;
+    static readonly bool integrated=Array.IndexOf(Environment.GetCommandLineArgs(),"--integrated")>=0;
     IntPtr micWindow;
     bool sawRecording;
     void TrackMic(IntPtr h,bool recording,bool transcribing,bool idle){
+        if(integrated)return;
         if(recording && audio.Owner==Audio.Mode.Idle && audio.Enter(Audio.Mode.Microphone,0))micWindow=h;
         if(audio.Owner!=Audio.Mode.Microphone || micWindow!=h)return;
         if(recording)sawRecording=true;
@@ -160,6 +163,9 @@ sealed class Bar : Form {
         return null;
     }
     void Scan(string action) {
+        if(action=="READ" && (buttons[0].Text=="STOP" || Audio.HermesSpeech(false))){
+            Notice(Audio.HermesSpeech(true)?"Stopping Hermes":"Hermes stopped");return;
+        }
         if(busy){if(action!=null)Notice("Checking Hermes - please press again");return;}
         IntPtr h=GetForegroundWindow();
         if(!IsHermes(h)){Hide();last=IntPtr.Zero;take.Reset();return;}
@@ -242,7 +248,7 @@ sealed class Bar : Form {
                         else{
                             if(send)take.Reset();
                             else if(!recording){
-                                if(!audio.Enter(Audio.Mode.Microphone,0)){Notice("Audio busy - wait");return;}
+                                if(!integrated && !audio.Enter(Audio.Mode.Microphone,0)){Notice("Audio busy - wait");return;}
                                 micWindow=h;sawRecording=false;take.Begin(id,draft);
                             }
                             ((InvokePattern)pattern).Invoke();
@@ -251,7 +257,7 @@ sealed class Bar : Form {
                     }
                     bool playing=reader.State==System.Speech.Synthesis.SynthesizerState.Speaking;
                     bool paused=reader.State==System.Speech.Synthesis.SynthesizerState.Paused;
-                    buttons[0].Text=playing?"PAUSE":paused?"RESUME":"READ";
+                    buttons[0].Text=Audio.HermesSpeech(false)?"STOP":playing?"PAUSE":paused?"RESUME":"READ";
                     buttons[1].Text=recording?"MIC ON":wait||take.Waiting?"WAIT":take.Ready?"SEND":"MIC";
                     buttons[1].BackColor=recording?Color.DarkRed:take.Ready?Color.DarkGreen:Color.Black;
                     foreach(var b in buttons)b.AccessibleName=b.Text;

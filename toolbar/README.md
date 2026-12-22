@@ -1,4 +1,4 @@
-# Hermes Accessibility Toolbar 1.10 RC2
+# Hermes Accessibility Toolbar 1.10 RC3
 
 Windows x64 with .NET Framework 4.8 and English Hermes Desktop. Test with a disposable draft. This build needs live verification before daily use.
 
@@ -15,3 +15,5 @@ For cooperating workers, launch Toolbar.exe --speak with redirected UTF-8 standa
 
 ## Live check with default Hermes
 Leave George closed. Turn off automatic reply playback and voice conversation. Open a fresh test chat in the default profile, launch Toolbar.exe without installing and keep Hermes in front. Press MIC, dictate "Reply with the word ready", stop, verify text and destination, then press SEND. Highlight the reply. Press READ, pause, check MIC cannot start while paused, resume and let it finish. Check DESKTOP leaves the chat intact. Windows process contention tests do not verify real audio hardware or the Hermes accessibility tree.
+
+For patched Hermes only, close the startup toolbar and run the installed Toolbar.exe with --integrated. This delegates the microphone lock to Hermes. The patched desktop must run with HERMES_TOOLBAR_AUDIO=1. STOP on the left cancels a bridged reply. Do not enable integrated mode on standard Hermes.

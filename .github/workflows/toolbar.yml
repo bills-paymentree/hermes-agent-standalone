@@ -23,7 +23,7 @@ jobs:
         run: ./toolbar/test-setup.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Hermes-Accessibility-Toolbar-1.10-RC2-Windows-x64
+          name: Hermes-Accessibility-Toolbar-1.10-RC3-Windows-x64
           path: toolbar/out/
           if-no-files-found: error
           retention-days: 30
