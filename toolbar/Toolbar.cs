@@ -9,7 +9,7 @@ using System.Windows.Automation;
 using System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly:System.Reflection.AssemblyInformationalVersion("1.10-rc1")]
+[assembly:System.Reflection.AssemblyInformationalVersion("1.10-rc2")]
 
 sealed class Bar : Form {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -33,7 +33,9 @@ sealed class Bar : Form {
     const string name="HermesAccessibilityToolbar";
     [STAThread] static int Main(string[] args) {
         if(args.Length==0 && Path.GetFileName(Application.ExecutablePath).Equals("Install-Toolbar.exe",StringComparison.OrdinalIgnoreCase))args=new[]{"--install"};
-        if(args.Length>0 && args[0]=="--test") { ControlsPolicy.Test(); return 0; }
+        if(args.Length==1 && args[0]=="--speak")return Audio.Speak();
+        if(args.Length==2 && args[0]=="--probe")return Audio.Probe(args[1]);
+        if(args.Length>0 && args[0]=="--test") { ControlsPolicy.Test(); Audio.Test(); return 0; }
         SetProcessDPIAware();
         Application.EnableVisualStyles();
         bool first;
@@ -65,7 +67,7 @@ sealed class Bar : Form {
         return 0;
     }
     Bar() {
-        Text="Hermes Accessibility Toolbar 1.10 RC1";
+        Text="Hermes Accessibility Toolbar 1.10 RC2";
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None; StartPosition=FormStartPosition.Manual;
         TopMost=true; BackColor=Color.FromArgb(18,22,30);
@@ -88,11 +90,18 @@ sealed class Bar : Form {
         menu.Items.Add("Reset (keep draft)",null,delegate { ResetBar(); });
         menu.Items.Add("Exit toolbar",null,delegate { Close(); });
         ContextMenuStrip=menu;
+        reader.SpeakCompleted+=delegate(object sender,System.Speech.Synthesis.SpeakCompletedEventArgs e){
+            try{BeginInvoke((Action)delegate{
+                if(IsDisposed || e.Prompt!=active)return;
+                active=null;audio.Leave(Audio.Mode.Speaker);
+                if(e.Error!=null)Notice("Speech failed - check Windows voice");
+            });}catch(InvalidOperationException){}
+        };
         info.Click+=delegate { ResetBar(); };
         info.AccessibleName="Reset toolbar and keep draft";
         PositionBar(Screen.PrimaryScreen);
         clock.Interval=500; clock.Tick+=delegate { Scan(null); }; clock.Start();
-        FormClosed+=delegate { clock.Dispose();reader.Dispose(); menu.Dispose(); };
+        FormClosed+=delegate { clock.Dispose();reader.Dispose();audio.Dispose(); menu.Dispose(); };
     }
     void PositionBar(Screen screen) {
         var r=screen.WorkingArea;
@@ -111,8 +120,24 @@ sealed class Bar : Form {
     void Notice(string s) { info.Text=s; messageUntil=DateTime.UtcNow.AddSeconds(3); }
     readonly Take take=new Take();
     readonly System.Speech.Synthesis.SpeechSynthesizer reader=new System.Speech.Synthesis.SpeechSynthesizer();
+    readonly Audio audio=new Audio("v1");
+    System.Speech.Synthesis.Prompt active;
+    IntPtr micWindow;
+    bool sawRecording;
+    void TrackMic(IntPtr h,bool recording,bool transcribing,bool idle){
+        if(recording && audio.Owner==Audio.Mode.Idle && audio.Enter(Audio.Mode.Microphone,0))micWindow=h;
+        if(audio.Owner!=Audio.Mode.Microphone || micWindow!=h)return;
+        if(recording)sawRecording=true;
+        else if(transcribing || (sawRecording && idle)){
+            audio.Leave(Audio.Mode.Microphone);micWindow=IntPtr.Zero;sawRecording=false;
+        }
+    }
     int epoch;
-    void ResetBar(){epoch++;take.Reset();reader.SpeakAsyncCancelAll();Notice("Reset - draft retained. Check microphone.");}
+    void ResetBar(){epoch++;take.Reset();reader.SpeakAsyncCancelAll();
+        if(audio.Owner==Audio.Mode.Microphone && !sawRecording){
+            audio.Leave(Audio.Mode.Microphone);micWindow=IntPtr.Zero;
+        }
+        Notice("Reset - draft retained. Check microphone.");}
     static string Selected(AutomationElement root){
         var elements=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty,true));
         foreach(AutomationElement e in elements){
@@ -190,13 +215,18 @@ sealed class Bar : Form {
                 if(GetForegroundWindow()!=h || !IsHermes(h)){Hide();last=IntPtr.Zero;take.Reset();return;}
                 if(status!=null){take.Reset();Notice(status);return;}
                 try{
+                    TrackMic(h,recording,wait,ControlsPolicy.Start(names)>=0);
                     take.Update(id,draft,recording,wait);
                     if(recording && reader.State!=System.Speech.Synthesis.SynthesizerState.Ready)reader.SpeakAsyncCancelAll();
                     if(action=="READ"){
                         if(recording || wait || take.Waiting)Notice("Finish dictation first");
                         else if(reader.State==System.Speech.Synthesis.SynthesizerState.Paused)reader.Resume();
                         else if(selection==null)Notice("Highlight text in Hermes first");
-                        else reader.SpeakAsync(selection);
+                        else if(!audio.Enter(Audio.Mode.Speaker,0))Notice("Audio busy - wait");
+                        else {
+                            try{active=reader.SpeakAsync(selection);}
+                            catch{audio.Leave(Audio.Mode.Speaker);throw;}
+                        }
                     }
                     if(action=="MIC"){
                         bool send=take.Ready && !wait && !recording;
@@ -211,7 +241,10 @@ sealed class Bar : Form {
                             GetForegroundWindow()!=h){take.Reset();Notice("Chat changed - review again");}
                         else{
                             if(send)take.Reset();
-                            else if(!recording)take.Begin(id,draft);
+                            else if(!recording){
+                                if(!audio.Enter(Audio.Mode.Microphone,0)){Notice("Audio busy - wait");return;}
+                                micWindow=h;sawRecording=false;take.Begin(id,draft);
+                            }
                             ((InvokePattern)pattern).Invoke();
                             Notice(send?"Send requested - check Hermes":recording?"Stopping microphone":"Starting microphone");
                         }
