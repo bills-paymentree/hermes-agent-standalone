@@ -4542,3 +4542,13 @@ html[data-hermes-desktop-host='browser'] [data-remote-screen-cursor] {
   background: none;
   color: var(--err-ink);
 }
+
+/* Keep the review button distinct from the send/interrupt controls. */
+:root [data-slot="composer-root"][data-mic-phase][data-mic-phase][data-mic-phase] :is(.portal-composer-mic,button[aria-label="Stop dictation"],button[aria-label="Dictate"],button[aria-label="Turn off dictation"]) {
+  forced-color-adjust:none!important; opacity:1!important; color:white!important;background:var(--mic-review-fill,#000)!important;
+}
+[data-mic-phase="recording"] {--mic-review-fill:#c00;}
+[data-mic-phase="transcribing"],[data-mic-phase="review"],[data-mic-phase="sending"] {--mic-review-fill:#007331;}
+:root [data-mic-phase][data-mic-phase] button[aria-label="Stop and send"] {display:none!important}
+:root [data-mic-phase="review"][data-mic-phase][data-mic-phase] .portal-composer-mic::after {content:"SEND"!important}
+:root [data-mic-phase="transcribing"][data-mic-phase][data-mic-phase] .portal-composer-mic::after {content:"WAIT"!important}

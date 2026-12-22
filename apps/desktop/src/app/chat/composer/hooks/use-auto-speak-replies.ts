@@ -133,7 +133,9 @@ export function useAutoSpeakReplies({
 
     let attemptSeq = 0
 
+    const held=()=>document.documentElement.hasAttribute('data-controls-hold') || !!document.querySelector('[data-mic-phase="recording"],[data-mic-phase="transcribing"]')
     const speakLatest = () => {
+      if (held()) return
       const { connectionId, conversationActive, failureLabel, markSpoken, pendingReply, profile } = latest.current
 
       if (conversationActive || $voicePlayback.get().status !== 'idle') {
@@ -160,7 +162,7 @@ export function useAutoSpeakReplies({
       const claimKey = `speak:${segmentKey ?? reply.id}`
 
       void claimSpeech(reply.turnKey, claimKey).then(owns => {
-        if (attempt !== attemptSeq) {
+        if (attempt !== attemptSeq || held()) {
           return
         }
 
@@ -197,7 +199,13 @@ export function useAutoSpeakReplies({
 
     // Re-check on a reply completing ($messages) and on the prior clip ending
     // ($voicePlayback → idle), which frees us to read the next held reply.
-    const stops = [$messages.subscribe(speakLatest), $voicePlayback.listen(speakLatest)]
+    const onHold=()=>{
+      if(!held()){speakLatest();return}
+      const playback=$voicePlayback.get()
+      if(playback.status!=='idle' && playback.source==='read-aloud' && playback.messageId && autoStartedReplies.has(playback.messageId)) stopVoicePlayback()
+    }
+    window.addEventListener('controls-hold-change',onHold)
+    const stops = [$messages.subscribe(speakLatest), $voicePlayback.listen(speakLatest),()=>window.removeEventListener('controls-hold-change',onHold)]
 
     return () => {
       attemptSeq += 1

@@ -145,6 +145,7 @@ export function useVoiceRecorder({
       return Promise.resolve()
     }
 
+    if (!dictation.stopping && !andSend && !quiet) setVoiceStatus('transcribing')
     dictation.stopping ??= stopTake(dictation, andSend, quiet)
 
     return dictation.stopping

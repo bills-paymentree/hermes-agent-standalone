@@ -868,3 +868,21 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
     return () => ipcRenderer.removeListener('hermes:open-find-bar', listener)
   }
 })
+
+if (process.platform === 'win32' && process.isMainFrame) {
+  window.addEventListener('DOMContentLoaded',()=>{
+    let prior:boolean|undefined
+    const check=()=>{
+      const busy=!!document.querySelector('[data-mic-phase="recording"],[data-mic-phase="transcribing"],[data-reader-state="playing"],[data-reader-state="paused"],[data-reader-state="loading"]')
+      if (busy!==prior) { prior=busy; ipcRenderer.send('controls:activity',busy) }
+    }
+    ipcRenderer.on('controls:hold',(_event,busy:boolean)=>{
+      document.documentElement.toggleAttribute('data-controls-hold',busy)
+      window.dispatchEvent(new Event('controls-hold-change'))
+    })
+    const observer=new MutationObserver(check)
+    observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['data-mic-phase','data-reader-state']})
+    check()
+    window.addEventListener('pagehide',()=>{observer.disconnect();ipcRenderer.send('controls:activity',false)},{once:true})
+  },{once:true})
+}

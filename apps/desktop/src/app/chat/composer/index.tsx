@@ -7,7 +7,8 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef
+  useRef,
+  useState
 } from 'react'
 
 import { clipboardMediaDrops } from '@/app/chat/hooks/use-composer-actions'
@@ -706,6 +707,28 @@ export function ChatBar({
 
   // The submit engine — the orchestration seam where draft + queue meet. Owns
   // the submit decision tree, the send-with-restore primitive, and steer.
+  const [review, setReview] = useState<{ owner: string | null; pending: boolean } | null>(null)
+  const reviewing = review !== null && review.owner === activeQueueSessionKey
+  const micLock = useRef(false)
+  useEffect(() => {
+    if (!reviewing) {micLock.current = false; if (review) setReview(null)}
+    else if (!hasText && !review.pending && !micLock.current && !draftRef.current.trim()) setReview(null)
+  }, [review, reviewing, hasText, draftRef])
+  const trackReview = <T extends boolean | Promise<boolean>,>(send: () => T): T => {
+    if (!reviewing || review.pending) return send()
+    const ticket = {owner: activeQueueSessionKey, pending: true}
+    micLock.current = true
+    setReview(ticket)
+    const settle = (ok: boolean) => {
+      if (activeQueueSessionKeyRef.current === ticket.owner) micLock.current = false
+      setReview(current => current !== ticket ? current : ok ? null : {...ticket, pending: false})
+    }
+    try {
+      const result = send()
+      void Promise.resolve(result).then(ok => settle(ok === true), () => settle(false))
+      return result
+    } catch (err) {settle(false); throw err}
+  }
   const { queueDraft, steerDraft, submitDraft } = useComposerSubmit({
     busyInputMode,
     compacting,
@@ -727,12 +750,12 @@ export function ChatBar({
     // The submit engine's only cancel call is the Stop-button branch (busy +
     // empty composer) — an explicit halt, so it parks the queue.
     onCancel: haltRun,
-    onSteer,
+    onSteer: onSteer ? (...args) => trackReview(() => onSteer(...args)) : undefined,
     onSteerHidden,
     onSessionCreated: sessionCreated,
     onPromptSent: historySuggest.remember,
-    onSubmit,
-    queueCurrentDraft,
+    onSubmit: (...args) => trackReview(() => onSubmit(...args)),
+    queueCurrentDraft: (...args) => trackReview(() => queueCurrentDraft(...args)),
     queueEdit,
     queuedPrompts,
     sessionId,
@@ -1407,7 +1430,6 @@ export function ChatBar({
     endConversation,
     handleToggleAutoSpeak,
     startConversation,
-    stopAndSend,
     voiceActivityState,
     voiceConversationActive,
     voiceStatus
@@ -1416,7 +1438,11 @@ export function ChatBar({
     clearDraft,
     disabled: composerControlsDisabled,
     focusInput,
-    insertText,
+    insertText: text => {
+      if (activeQueueSessionKeyRef.current !== activeQueueSessionKey) return
+      insertText(text)
+      if (text.trim()) {micLock.current = false; setReview({ owner: activeQueueSessionKey, pending: false })}
+    },
     // Voice barge-in mid-generation halts the run like the Stop button.
     onInterrupt: haltRun,
     onSteer,
@@ -1450,6 +1476,16 @@ export function ChatBar({
     target: scope.target
   })
 
+  const reviewMic = () => {
+    if (voiceStatus === 'recording') { dictate(); return }
+    if (voiceStatus !== 'idle' || micLock.current || composingRef.current || sessionLoading) return
+    if (!reviewing) { dictate(); return }
+    if (review.pending || !liveComposerDraft(editorRef.current, draftRef.current).trim()) return
+    micLock.current = true
+    try { closeTrigger(); submitDraft() } finally {
+      window.setTimeout(() => {micLock.current = false}, 500)
+    }
+  }
   // Global Esc-to-cancel when the chat (not the composer input) has focus. A recording
   // dictation owns Escape first; otherwise this is the Stop-button halt (parks the queue).
   useComposerEscCancel({
@@ -1523,7 +1559,7 @@ export function ChatBar({
       hasComposerPayload={hasComposerPayload}
       hideModelPill={guidedChat}
       minimal={minimal || chatOnboardingSolo}
-      onDictate={dictate}
+      onDictate={reviewMic}
       onQueue={() => {
         // Queueing clears the draft too, so the list over it closes with it.
         closeTrigger()
@@ -1690,6 +1726,7 @@ export function ChatBar({
             data-hud-grabbing={hudGrabbing ? '' : undefined}
             data-popped-out={poppedOut ? '' : undefined}
             data-portal-composer={surfaceMode.portal ? '' : undefined}
+            data-mic-phase={voiceStatus !== 'idle' ? voiceStatus : reviewing ? (review.pending ? 'sending' : 'review') : 'idle'}
             data-slot="composer-root"
             data-status-stack={statusStackVisible && !statusDrawerCollapsed ? '' : undefined}
             data-thread-scrolled-up={scrolledUp ? '' : undefined}
@@ -1829,7 +1866,7 @@ export function ChatBar({
                       composing={composing}
                       conversation={conversation}
                       conversationActive={voiceConversationActive}
-                      dictate={dictate}
+                      dictate={reviewMic}
                       disabled={composerControlsDisabled}
                       editorRef={editorRef}
                       guidedChat={guidedChat}
@@ -1857,7 +1894,7 @@ export function ChatBar({
                       queuedPrompts={queuedPrompts}
                       region={composerLiveRegion}
                       scopeKey={portalScopeKey(activeQueueSessionKey, freshDraftKey)}
-                      stopAndSend={stopAndSend}
+                      stopAndSend={dictate}
                       voiceActivityState={voiceActivityState}
                       voiceStatus={voiceStatus}
                     />

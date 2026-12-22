@@ -20,6 +20,11 @@ jobs:
           toolchain: all
       - run: pnpm install --frozen-lockfile
       - run: node scripts/build/electron-runtime.mjs --source .
+      - name: Build and test external controls
+        shell: powershell
+        run: ./toolbar/build.ps1
+      - name: Check dictation and submission
+        run: pnpm --dir apps/desktop exec vitest run src/app/chat/composer/hooks/use-voice-recorder.stuck.test.tsx src/app/chat/composer/hooks/use-composer-submit.test.tsx
       - run: pnpm --dir apps/desktop run payload
       - run: pnpm --dir apps/desktop run build
       - run: pnpm --dir apps/desktop run builder --dir --publish never
@@ -28,7 +33,9 @@ jobs:
         run: |
           $root = 'apps/desktop/release/win-unpacked'
           if (!(Get-ChildItem "$root/*.exe") -or !(Test-Path "$root/resources/app.asar") -or !(Test-Path "$root/resources/agent-payload/manifest.json")) { throw 'Incomplete package' }
-          Get-ChildItem "$root/*.exe" | Get-FileHash
+          New-Item -ItemType Directory "$root/resources/accessibility" -Force | Out-Null
+          Copy-Item toolbar/out/Toolbar.exe "$root/resources/accessibility/Toolbar.exe"
+          Get-ChildItem "$root/*.exe","$root/resources/accessibility/Toolbar.exe","$root/resources/app.asar" | Get-FileHash | Format-List Hash,Path
       - uses: actions/upload-artifact@v4
         with:
           name: Hermes-Custom-Windows-x64

@@ -16858,6 +16858,16 @@ app.whenReady().then(async () => {
     return
   }
 
+  if (process.platform === 'win32' && app.isPackaged) {
+    const companion = path.join(process.resourcesPath,'accessibility','Toolbar.exe')
+    if (fs.existsSync(companion)) {
+      const child = spawn(companion, [], { windowsHide:true, stdio:'ignore', detached:true })
+      child.once('error', error => rememberLog('[controls] '+error.message))
+      child.once('exit', code => rememberLog('[controls] companion exit '+code))
+      child.unref()
+      rememberLog('[controls] companion startup requested')
+    }
+  }
   if (NVIDIA_DRIVER_MAJOR !== null) {
     rememberLog(nvidiaEglRecovery.startupMessage)
   }
@@ -17346,4 +17356,24 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' || isQuittingForHandoff) {
     app.quit()
   }
+})
+
+// Share only a busy flag across local desktop windows. No audio or draft content.
+const controlsBusy = new Set<number>()
+const controlsWatch = new Set<number>()
+function notifyControls() {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('controls:hold', controlsBusy.size > 0)
+  }
+}
+ipcMain.on('controls:activity', (ev, busy: boolean) => {
+  const sender=ev.sender
+  if (!BrowserWindow.fromWebContents(sender) || typeof busy !== 'boolean') return
+  const id=sender.id
+  if (!controlsWatch.has(id)) {
+    controlsWatch.add(id)
+    sender.once('destroyed',()=>{controlsWatch.delete(id);controlsBusy.delete(id);notifyControls()})
+  }
+  if (busy) controlsBusy.add(id); else controlsBusy.delete(id)
+  notifyControls()
 })
