@@ -24,7 +24,7 @@ jobs:
         shell: powershell
         run: ./toolbar/build.ps1
       - name: Check dictation and submission
-        run: pnpm --dir apps/desktop exec vitest run src/app/chat/composer/hooks/use-voice-recorder.stuck.test.tsx src/app/chat/composer/hooks/use-composer-submit.test.tsx
+        run: pnpm --dir apps/desktop exec vitest run src/app/chat/composer/hooks/use-voice-recorder.stuck.test.tsx src/app/chat/composer/hooks/use-composer-submit.test.tsx src/app/chat/composer/hooks/talk-command.test.ts src/store/thread-scroll.test.ts src/components/assistant-ui/thread/list-session-scroll.test.tsx
       - run: pnpm --dir apps/desktop run payload
       - run: pnpm --dir apps/desktop run build
       - run: pnpm --dir apps/desktop run builder --dir --publish never

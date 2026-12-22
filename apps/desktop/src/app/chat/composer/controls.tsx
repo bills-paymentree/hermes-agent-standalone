@@ -518,9 +518,8 @@ function ConversationPill({
         </Button>
       )}
       <Button
-        aria-label={c.endConversation}
+        aria-label={c.endConversation} data-talk-end="true"
         className="h-(--composer-control-size) gap-1.5 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-        disabled={disabled}
         onClick={() => {
           triggerHaptic('close')
           onEnd()
@@ -528,7 +527,7 @@ function ConversationPill({
         type="button"
       >
         <ConversationIndicator levelStore={levelStore} listening={listening} speaking={speaking} />
-        <span>{c.endShort}</span>
+        <span>TALK</span>
       </Button>
       <span className="sr-only" role="status">
         {label}

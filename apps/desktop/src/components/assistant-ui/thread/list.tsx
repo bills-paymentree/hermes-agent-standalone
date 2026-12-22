@@ -643,7 +643,7 @@ function useThreadJumpToLatest({
   returnToLatest?: () => void
   startJump: (animation: Animation) => void
   stopScroll: () => void
-}): () => void {
+}): (reason?: 'review-send') => void {
   const pendingAnimationRef = useRef<Animation | null>(null)
   const takePendingAnimation = useCallback(() => {
     const animation = pendingAnimationRef.current
@@ -652,8 +652,8 @@ function useThreadJumpToLatest({
     return animation
   }, [])
 
-  const requestJump = useCallback(() => {
-    const animation = threadJumpAnimation()
+  const requestJump = useCallback((reason?: 'review-send') => {
+    const animation = reason === 'review-send' ? 'instant' : threadJumpAnimation()
 
     if (isHistorical) {
       // returnToLatest only queues a React selection change. Running the spring
@@ -699,7 +699,7 @@ function useThreadBottomFollow({
   isAtBottom: boolean
   isHistorical: boolean
   paneVisible: boolean
-  requestToLatest: () => void
+  requestToLatest: (reason?: 'review-send') => void
   scrollRef: React.RefObject<HTMLElement | null>
   scrollSessionId: string | null
   scrollToBottomUnlessSelecting: (...args: Parameters<ScrollToBottom>) => unknown

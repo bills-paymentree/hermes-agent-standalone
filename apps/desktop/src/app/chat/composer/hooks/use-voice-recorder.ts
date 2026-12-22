@@ -14,9 +14,11 @@ import { knownVoiceMaxRecordingSeconds, rememberVoiceMaxRecordingSeconds } from 
 import { useComposerScope } from '../scope'
 import type { VoiceActivityState, VoiceStatus } from '../types'
 
+import { talkProbe } from './talk-command'
 import { useMicRecorder } from './use-mic-recorder'
 
 interface VoiceRecorderOptions {
+  onTalkCommand?: () => void
   onTranscribeAudio?: (audio: Blob, owner?: ResolvedOwner) => Promise<string>
   focusInput: () => void
   onTranscript: (text: string) => void
@@ -47,6 +49,7 @@ interface Dictation {
 }
 
 export function useVoiceRecorder({
+  onTalkCommand,
   onTranscribeAudio,
   focusInput,
   onTranscript,
@@ -272,6 +275,12 @@ export function useVoiceRecorder({
     const owner = resolveOwnerNow(ownerRef.current)
     let dictation: Dictation
     const stream = liveStream(owner, () => dictationRef.current === dictation)
+    const check = (window.hermesDesktop as { checkTalkCommand?: (pcm: Uint8Array) => Promise<boolean> } | undefined)?.checkTalkCommand
+    const probe = check && onTalkCommand ? talkProbe(check, () => {
+      if (dictationRef.current !== dictation || dictation.stopping || dictation.opening) return
+      cancel()
+      onTalkCommand()
+    }) : null
     dictation = { live: stream.session, liveComplete: stream.complete, owner, warmup: Promise.resolve() }
     dictationRef.current = dictation
 
@@ -292,8 +301,8 @@ export function useVoiceRecorder({
         },
         // The OS ended the capture (device switch, another app took the mic): settle what was heard.
         onCaptureEnded: () => void stop(),
-        onPcm: stream.push,
-        onPcmRate: stream.open
+        onPcm: chunk => { probe?.push(chunk); stream.push(chunk) },
+        onPcmRate: hz => { probe?.open(hz); stream.open(hz) }
       })
       await dictation.opening
       dictation.opening = undefined

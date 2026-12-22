@@ -4552,3 +4552,10 @@ html[data-hermes-desktop-host='browser'] [data-remote-screen-cursor] {
 :root [data-mic-phase][data-mic-phase] button[aria-label="Stop and send"] {display:none!important}
 :root [data-mic-phase="review"][data-mic-phase][data-mic-phase] .portal-composer-mic::after {content:"SEND"!important}
 :root [data-mic-phase="transcribing"][data-mic-phase][data-mic-phase] .portal-composer-mic::after {content:"WAIT"!important}
+
+/* Same MIC action in hands-free mode; always allow leaving the call. */
+:root [data-slot="composer-root"] button[data-talk-end="true"] {
+  forced-color-adjust:none!important; color:#fff!important; background:#003ea8!important;
+  border:2px solid white!important; min-width:96px!important; min-height:40px!important;
+  font-size:18px!important; font-weight:700!important; opacity:1!important;
+}

@@ -190,15 +190,14 @@ export function PortalVoiceStrip({ connectionId, conversation, disabled, profile
       </Tip>
       <Tip delayDuration={PORTAL_TIP_DELAY} hoverable label={c.endConversation} placement="control">
         <Button
-          aria-label={c.endConversation}
+          aria-label={c.endConversation} data-talk-end="true"
           className="portal-voice-end"
-          disabled={disabled}
           onClick={conversation.onEnd}
           type="button"
           variant="ghost"
         >
           <Codicon name="close" size="0.875rem" />
-          <span>{c.endShort}</span>
+          <span>TALK</span>
         </Button>
       </Tip>
     </div>

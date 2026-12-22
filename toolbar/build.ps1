@@ -3,7 +3,7 @@ Set-Location $PSScriptRoot
 $fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $wpf = "$fx\WPF"
 New-Item -ItemType Directory -Force out | Out-Null
-& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /out:out\Toolbar.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\System.Speech.dll" "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\WindowsBase.dll" Toolbar.cs Controls.cs Audio.cs
+& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /out:out\Toolbar.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\System.Speech.dll" "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\WindowsBase.dll" Toolbar.cs Controls.cs Audio.cs TalkProbe.cs
 if ($LASTEXITCODE) { throw 'Build failed' }
 foreach ($arg in '--test','--smoke') {
     $p = Start-Process "$PSScriptRoot\out\Toolbar.exe" -ArgumentList $arg -PassThru

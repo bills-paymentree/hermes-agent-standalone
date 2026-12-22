@@ -11,6 +11,7 @@ import { setActiveProfile } from '@/store/profile'
 import {
   getThreadScrollPosition,
   requestScrollToBottom,
+  revealReviewedSend,
   requestThreadPageScroll,
   saveThreadScrollPosition,
   threadScrollStorageKey
@@ -1470,6 +1471,22 @@ describe('list session-scroll restore', () => {
 
       expect(requestedAnimation(scrollToBottomCalls.at(-1))).toBe('instant')
       expect(vp.scrollTop).toBe(SCROLL_H + 300 - CLIENT_H)
+    })
+
+    it('reveals a reviewed send immediately from scrollback only in the sending chat', async () => {
+      saveThreadScrollPosition('mic-send', { fromBottom: 900, kind: 'offset' })
+      const { container } = render(
+        <ScrollHarness messages={sessionMessages('mic-send')} sessionId="runtime-mic" sessionKey="mic-send" />
+      )
+      await settleScroll(10)
+      const vp = viewportEl(container)
+      const before = vp.scrollTop
+      expect(before).toBeLessThan(SCROLL_H - CLIENT_H)
+      act(() => revealReviewedSend('other'))
+      expect(vp.scrollTop).toBe(before)
+      act(() => revealReviewedSend('runtime-mic'))
+      expect(vp.scrollTop).toBe(SCROLL_H - CLIENT_H)
+      expect(requestedAnimation(scrollToBottomCalls.at(-1))).toBe('instant')
     })
 
     it('keeps the run-start snap instant when already near the bottom', async () => {

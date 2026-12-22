@@ -168,6 +168,7 @@ export function useComposerVoice({
     previousSessionIdRef.current = sessionId
   }, [sessionId])
 
+  const talkEntry = useRef<(() => void) | null>(null)
   const {
     cancel: discardTake,
     dictate,
@@ -178,6 +179,7 @@ export function useComposerVoice({
     voiceStatus
   } = useVoiceRecorder({
     focusInput,
+    onTalkCommand: () => talkEntry.current?.(),
     onTranscript: insertText,
     onTranscriptAndSend,
     onTranscribeAudio
@@ -737,6 +739,14 @@ export function useComposerVoice({
 
   // Explicit start/end for the on-screen conversation controls (the hotkey uses
   // the gated toggle above).
+  useLayoutEffect(() => {
+    talkEntry.current = () => {
+      if (callAgainBlockedRef.current) return
+      keepDraftRef.current = true
+      activateConversation()
+    }
+    return () => { talkEntry.current = null }
+  }, [activateConversation])
   const startConversation = startCall
 
   const endConversation = useCallback(() => {

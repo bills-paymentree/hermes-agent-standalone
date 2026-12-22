@@ -46,7 +46,7 @@ import { sessionBlockingPrompt } from '@/store/prompts'
 import { $setupGuideOnboarding } from '@/store/shell-policy'
 import { usePortalShell } from '@/store/shell-variant'
 import { useForcedTextDirection } from '@/store/text-direction'
-import { $threadScrolledUpBySession } from '@/store/thread-scroll'
+import { $threadScrolledUpBySession, revealReviewedSend } from '@/store/thread-scroll'
 import { $autoSpeakReplies } from '@/store/voice-prefs'
 import { useTheme } from '@/themes'
 
@@ -726,6 +726,11 @@ export function ChatBar({
     try {
       const result = send()
       void Promise.resolve(result).then(ok => settle(ok === true), () => settle(false))
+      // Follow the outgoing row immediately, without waiting for a model reply.
+      // An instant jump re-arms resize follow as the message mounts.
+      if (result !== false && activeQueueSessionKeyRef.current === ticket.owner) {
+        revealReviewedSend(scrollSessionId ?? null)
+      }
       return result
     } catch (err) {settle(false); throw err}
   }
@@ -1477,6 +1482,7 @@ export function ChatBar({
   })
 
   const reviewMic = () => {
+    if (voiceConversationActive) { endConversation(); return }
     if (voiceStatus === 'recording') { dictate(); return }
     if (voiceStatus !== 'idle' || micLock.current || composingRef.current || sessionLoading) return
     if (!reviewing) { dictate(); return }
@@ -1726,7 +1732,7 @@ export function ChatBar({
             data-hud-grabbing={hudGrabbing ? '' : undefined}
             data-popped-out={poppedOut ? '' : undefined}
             data-portal-composer={surfaceMode.portal ? '' : undefined}
-            data-mic-phase={voiceStatus !== 'idle' ? voiceStatus : reviewing ? (review.pending ? 'sending' : 'review') : 'idle'}
+            data-mic-phase={voiceConversationActive ? 'talk' : voiceStatus !== 'idle' ? voiceStatus : reviewing ? (review.pending ? 'sending' : 'review') : 'idle'}
             data-slot="composer-root"
             data-status-stack={statusStackVisible && !statusDrawerCollapsed ? '' : undefined}
             data-thread-scrolled-up={scrolledUp ? '' : undefined}

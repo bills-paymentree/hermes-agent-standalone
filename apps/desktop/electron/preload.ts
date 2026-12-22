@@ -385,6 +385,7 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   notify: payload => ipcRenderer.invoke('hermes:notify', payload),
   notifySupported: () => ipcRenderer.invoke('hermes:notify:supported'),
   claimStartupLatency: () => ipcRenderer.invoke('hermes:startup-latency:claim'),
+  checkTalkCommand: (pcm: Uint8Array) => ipcRenderer.invoke('controls:talk-check', pcm),
   requestMicrophoneAccess: () => ipcRenderer.invoke('hermes:requestMicrophoneAccess'),
   readWindowBelow: () => ipcRenderer.invoke('hermes:window:readBelow'),
   readFileDataUrl: filePath => ipcRenderer.invoke('hermes:readFileDataUrl', filePath),
@@ -873,7 +874,7 @@ if (process.platform === 'win32' && process.isMainFrame) {
   window.addEventListener('DOMContentLoaded',()=>{
     let prior:boolean|undefined
     const check=()=>{
-      const busy=!!document.querySelector('[data-mic-phase="recording"],[data-mic-phase="transcribing"],[data-reader-state="playing"],[data-reader-state="paused"],[data-reader-state="loading"]')
+      const busy=!!document.querySelector('[data-mic-phase="talk"],[data-mic-phase="recording"],[data-mic-phase="transcribing"],[data-reader-state="playing"],[data-reader-state="paused"],[data-reader-state="loading"]')
       if (busy!==prior) { prior=busy; ipcRenderer.send('controls:activity',busy) }
     }
     ipcRenderer.on('controls:hold',(_event,busy:boolean)=>{

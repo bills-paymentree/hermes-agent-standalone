@@ -16861,7 +16861,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32' && app.isPackaged) {
     const companion = path.join(process.resourcesPath,'accessibility','Toolbar.exe')
     if (fs.existsSync(companion)) {
-      const child = spawn(companion, [], { windowsHide:true, stdio:'ignore', detached:true })
+      const child = spawn(companion, ['--parent', String(process.pid)], { windowsHide:true, stdio:'ignore', detached:true })
       child.once('error', error => rememberLog('[controls] '+error.message))
       child.once('exit', code => rememberLog('[controls] companion exit '+code))
       child.unref()
@@ -17376,4 +17376,23 @@ ipcMain.on('controls:activity', (ev, busy: boolean) => {
   }
   if (busy) controlsBusy.add(id); else controlsBusy.delete(id)
   notifyControls()
+})
+
+// Fixed local helper, short raw mono PCM only. No mic access, paths or commands from the renderer.
+let talkChecking = false
+ipcMain.handle('controls:talk-check', async (event, pcm: unknown) => {
+  if (process.platform !== 'win32' || !app.isPackaged || talkChecking ||
+      event.senderFrame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender) ||
+      !(pcm instanceof Uint8Array) || pcm.byteLength < 6400 || pcm.byteLength > 160000) return false
+  talkChecking = true
+  try {
+    return await new Promise<boolean>(resolve => {
+      const probe = spawn(path.join(process.resourcesPath, 'accessibility', 'Toolbar.exe'), ['--talk-probe'],
+        { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'], timeout: 4500 })
+      probe.once('error', () => resolve(false))
+      probe.once('exit', code => resolve(code === 10))
+      probe.stdin.once('error', () => resolve(false))
+      probe.stdin.end(pcm)
+    })
+  } finally { talkChecking = false }
 })
