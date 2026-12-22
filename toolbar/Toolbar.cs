@@ -11,6 +11,21 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
 [assembly:System.Reflection.AssemblyInformationalVersion("1.10-rc3")]
 
+// Handle the native context request on READ before the form can show Reset/Exit.
+sealed class ReadButton : Button {
+    readonly Action stop;
+    public ReadButton(Action stopReading){stop=stopReading;}
+    internal void CheckMenu(ref Message msg){WndProc(ref msg);}
+    protected override void WndProc(ref Message m){
+        if(m.Msg==0x007B){ // WM_CONTEXTMENU (mouse or keyboard)
+            m.Result=IntPtr.Zero;
+            stop();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+}
+
 sealed class Bar : Form {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
@@ -33,6 +48,7 @@ sealed class Bar : Form {
     const string name="HermesAccessibilityToolbar";
     [STAThread] static int Main(string[] args) {
         if(args.Length==0 && Path.GetFileName(Application.ExecutablePath).Equals("Install-Toolbar.exe",StringComparison.OrdinalIgnoreCase))args=new[]{"--install"};
+        if(args.Length==1 && args[0]=="--talk-probe")return TalkProbe.Run();
         if(args.Length==2 && args[0]=="--lease")return Audio.Lease(args[1]);
         if(args.Length==1 && args[0]=="--speak")return Audio.Speak();
         if(args.Length==2 && args[0]=="--probe")return Audio.Probe(args[1]);
@@ -62,10 +78,21 @@ sealed class Bar : Form {
             }
             using(var bar=new Bar()) {
                 if(args.Length>0 && args[0]=="--smoke") {
+                    int before=bar.readEpoch;
+                    var msg=Message.Create(bar.buttons[0].Handle,0x007B,bar.buttons[0].Handle,new IntPtr(-1));
+                    ((ReadButton)bar.buttons[0]).CheckMenu(ref msg);
+                    if(bar.readEpoch!=before+1 || bar.ContextMenuStrip.Visible || bar.IsDisposed)return 1;
                     bar.Show(); Application.DoEvents();
                     return bar.Visible && bar.buttons[2].Right<=bar.ClientSize.Width ? 0 : 1;
                 }
                 bar.FormClosed+=delegate { Application.ExitThread(); };
+                if(args.Length==2 && args[0]=="--parent"){
+                    int ownerId;if(!Int32.TryParse(args[1],out ownerId))return 3;
+                    Process owner;
+                    try{owner=Process.GetProcessById(ownerId);}catch(ArgumentException){return 3;}
+                    bar.clock.Tick+=delegate { if(owner.HasExited)bar.Close(); };
+                    bar.FormClosed+=delegate {owner.Dispose();};
+                }
                 bar.Scan(null); Application.Run();
             }
         }
@@ -79,7 +106,7 @@ sealed class Bar : Form {
         string[] actions={"READ","MIC","DESKTOP"};
         for(int i=0;i<3;i++) {
             string action=actions[i];
-            var b=buttons[i]=new Button();
+            var b=buttons[i]=action=="READ" ? new ReadButton(StopReading) : new Button();
             b.Text=action; b.AccessibleName=action; b.ForeColor=Color.White;
             b.FlatStyle=FlatStyle.Flat; b.FlatAppearance.BorderSize=2;
             b.BackColor=new[]{Color.Black,Color.Black,Color.Black}[i];
@@ -159,6 +186,21 @@ sealed class Bar : Form {
         }
     }
     int epoch;
+    int readEpoch;
+    void StopReading(){
+        // A late selection lookup must not restart speech. Leave MIC and draft alone.
+        readEpoch++;
+        try{
+            if(active!=null){
+                bool paused=reader.State==System.Speech.Synthesis.SynthesizerState.Paused;
+                reader.SpeakAsyncCancelAll();
+                if(paused && reader.State==System.Speech.Synthesis.SynthesizerState.Paused)reader.Resume();
+                // SpeakCompleted owns release of the audio mutex.
+            }else if(buttons[0].Text=="STOP")Audio.HermesSpeech(true);
+            buttons[0].AccessibleName=buttons[0].Text="READ";
+            Notice("Ready");
+        }catch(InvalidOperationException){Notice("Unable to stop reading");}
+    }
     void ResetBar(){epoch++;take.Reset();reader.SpeakAsyncCancelAll();
         if(audio.Owner==Audio.Mode.Microphone && !sawRecording){
             audio.Leave(Audio.Mode.Microphone);micWindow=IntPtr.Zero;
@@ -213,7 +255,7 @@ sealed class Bar : Form {
         IntPtr h=inChat?foreground:ChatWindow();
         if(h==IntPtr.Zero){take.Reset();if(action!=null)Notice("Open one Hermes window first");return;}
         busy=true;
-        int token=epoch;
+        int token=epoch, readToken=readEpoch;
         ThreadPool.QueueUserWorkItem(delegate {
             string status=null,selection=null,id=null,draft=null;
             bool recording=false,wait=false;
@@ -249,10 +291,23 @@ sealed class Bar : Form {
             }catch{status="Cannot read Hermes controls";}
             try{BeginInvoke((Action)delegate {
                 busy=false;
-                if(token!=epoch)return;
+                if(token!=epoch || (action=="READ" && readToken!=readEpoch))return;
                 if(GetForegroundWindow()!=foreground || !IsHermes(h) || (action!=null && ChatWindow()!=h))return;
                 if(status!=null){take.Reset();Notice(status);return;}
                 try{
+                    int endTalk=ControlsPolicy.Unique(names,"End voice conversation");
+                    if(endTalk>=0){
+                        take.Reset();TrackMic(h,false,false,true);
+                        buttons[1].AccessibleName=buttons[1].Text="TALK";
+                        buttons[1].BackColor=Color.DarkBlue;
+                        if(action=="MIC"){
+                            object endPattern;
+                            if(els[endTalk].Current.IsEnabled && els[endTalk].Current.Name=="End voice conversation" &&
+                               els[endTalk].TryGetCurrentPattern(InvokePattern.Pattern,out endPattern))
+                                ((InvokePattern)endPattern).Invoke();
+                        }else if(action=="READ")Notice("End conversation first");
+                        return;
+                    }
                     TrackMic(h,recording,wait,ControlsPolicy.Start(names)>=0);
                     take.Update(id,draft,recording,wait);
                     if(recording && reader.State!=System.Speech.Synthesis.SynthesizerState.Ready)reader.SpeakAsyncCancelAll();
@@ -291,7 +346,7 @@ sealed class Bar : Form {
                     bool paused=reader.State==System.Speech.Synthesis.SynthesizerState.Paused;
                     buttons[0].Text=Audio.HermesSpeech(false)?"STOP":playing?"PAUSE":paused?"RESUME":"READ";
                     buttons[1].Text=recording?"MIC ON":wait||take.Waiting?"WAIT":take.Ready?"SEND":"MIC";
-                    buttons[1].BackColor=recording?Color.DarkRed:take.Ready?Color.DarkGreen:Color.Black;
+                    buttons[1].BackColor=recording?Color.DarkRed:(wait||take.Ready||(take.Waiting&&sawRecording))?Color.DarkGreen:Color.Black;
                     foreach(var b in buttons)b.AccessibleName=b.Text;
                     if(DateTime.UtcNow>=messageUntil)info.Text=(recording?"Recording":take.Ready?"Review draft":playing?"Reading":paused?"Paused":"Windows")+"  |  Click here to reset";
                 }catch{take.Reset();Notice("Action failed - check Hermes");}
