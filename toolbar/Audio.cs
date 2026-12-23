@@ -57,7 +57,14 @@ sealed class Audio : IDisposable {
             if(String.IsNullOrWhiteSpace(text))return 3;
             using(var a=new Audio("v1")){
                 if(!a.Enter(Mode.Speaker,Timeout.Infinite))return 4;
-                using(var s=new SpeechSynthesizer()){s.Speak(text);}
+                if(!SharedState.AllowSpeech())return 7;
+                using(var s=new SpeechSynthesizer())using(var done=new ManualResetEvent(false)){
+                    bool failed=false;
+                    s.SpeakCompleted+=delegate(object sender,SpeakCompletedEventArgs e){failed=e.Cancelled||e.Error!=null;done.Set();};
+                    s.SpeakAsync(text);
+                    while(!done.WaitOne(120))if(!SharedState.AllowSpeech()){s.SpeakAsyncCancelAll();done.WaitOne(2000);return 7;}
+                    if(failed)return 5;
+                }
             }
             return 0;
         }catch{return 5;}

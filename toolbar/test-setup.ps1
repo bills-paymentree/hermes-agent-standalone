@@ -10,11 +10,16 @@ Start-Sleep -Seconds 2
 if ((Get-ItemPropertyValue $key -Name $name) -ne ('"' + $target + '"')) { throw 'Incorrect startup entry' }
 $bar = Get-Process -Name Toolbar | Where-Object Path -eq $target
 if (!$bar) { throw 'Toolbar not running' }
+$plugin="$env:LOCALAPPDATA\hermes\desktop-plugins\toolbar-permissions\plugin.js"
+if((Get-FileHash $plugin).Hash -ne (Get-FileHash "$PSScriptRoot\permissions\plugin.js").Hash){throw 'Installed extension mismatch'}
+$state=Get-Content -Raw "$env:LOCALAPPDATA\HermesAccessibilityToolbar\audio-state.json" |ConvertFrom-Json
+if($state.schema -ne 1 -or $state.state -ne 'unknown' -or $bar.MainWindowHandle -ne [intptr]::Zero){throw 'Expected silent fail-closed listener'}
 $bar | Stop-Process -Force
 $bar.WaitForExit()
 $p = Start-Process "$PSScriptRoot\out\Toolbar.exe" -ArgumentList '--uninstall' -PassThru
 if (!$p.WaitForExit(15000) -or $p.ExitCode -or (Test-Path $target) -or (Get-ItemProperty $key -Name $name -ErrorAction SilentlyContinue)) { throw 'Uninstall failed' }
-Write-Host 'Passed fresh build, install, startup registration, process launch and uninstall'
+if(Test-Path $plugin){throw 'Extension not removed'}
+Write-Host 'Passed integrated install, shared state, hidden toolbar, startup and uninstall'
 
 function Start-AudioLease([string]$kind) {
     $si = New-Object System.Diagnostics.ProcessStartInfo

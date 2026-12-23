@@ -53,6 +53,10 @@ sealed class Bar : Form {
         if(args.Length==1 && args[0]=="--speak")return Audio.Speak();
         if(args.Length==2 && args[0]=="--probe")return Audio.Probe(args[1]);
         if(args.Length>0 && args[0]=="--test") { ControlsPolicy.Test(); Audio.Test();
+            Package.Test();
+            if(SharedState.Classify(true,true,true)!="talk"||SharedState.Classify(true,false,true)!="recording"||SharedState.Classify(false,false,false)!="unknown")return 8;
+            var longText=new string('x',25000);
+            if(JoinRanges(new[]{longText,"middle","last"})!=longText+Environment.NewLine+"middle"+Environment.NewLine+"last" || JoinRanges(new[]{"a\r\n","b"})!="a\r\nb" || JoinRanges(new[]{" "})!=null)return 8;
             if(External(true,true) || !External(true,false) || External(false,false)) throw new InvalidOperationException("Visibility regression");
             if(!IsHermesProcess("Hermes") || !IsHermesProcess("Hermes Agent") || !IsHermesProcess("hermes agent") || IsHermesProcess("Hermes Agent Helper") || IsHermesProcess("OtherHermes")) throw new InvalidOperationException("Hermes process detection failed");
             return 0; }
@@ -63,19 +67,22 @@ sealed class Bar : Form {
             if(!first) return 2;
             if(args.Length>0 && args[0]=="--install") {
                 Directory.CreateDirectory(folder);
+                Package.Install();
                 if(!String.Equals(Application.ExecutablePath,installed,StringComparison.OrdinalIgnoreCase))
                     File.Copy(Application.ExecutablePath,installed,true);
                 using(var key=Registry.CurrentUser.CreateSubKey(runKey)) key.SetValue(name,"\""+installed+"\"");
-                mutex.ReleaseMutex();
+                mutex.ReleaseMutex();mutex.Close();
                 Process.Start(installed);
                 return 0;
             }
             if(args.Length>0 && args[0]=="--uninstall") {
                 using(var key=Registry.CurrentUser.CreateSubKey(runKey)) key.DeleteValue(name,false);
+                Package.Remove();
                 if(File.Exists(installed)) File.Delete(installed);
                 if(Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length==0) Directory.Delete(folder);
                 return 0;
             }
+            if(args.Length==0 || args[0]=="--parent")return Package.Listen(args);
             using(var bar=new Bar()) {
                 if(args.Length>0 && args[0]=="--smoke") {
                     int before=bar.readEpoch;
@@ -206,6 +213,15 @@ sealed class Bar : Form {
             audio.Leave(Audio.Mode.Microphone);micWindow=IntPtr.Zero;
         }
         Notice("Reset - draft retained. Check microphone.");}
+    static string JoinRanges(IEnumerable<string> ranges){
+        var text=new System.Text.StringBuilder();
+        foreach(string part in ranges){
+            if(String.IsNullOrEmpty(part))continue;
+            if(text.Length>0 && !Char.IsWhiteSpace(text[text.Length-1]) && !Char.IsWhiteSpace(part[0]))text.AppendLine();
+            text.Append(part);
+        }
+        string passage=text.ToString();return String.IsNullOrWhiteSpace(passage)?null:passage;
+    }
     static string Selected(AutomationElement root){
         var elements=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty,true));
         foreach(AutomationElement e in elements){
@@ -213,10 +229,13 @@ sealed class Bar : Form {
             object p;if(!e.TryGetCurrentPattern(TextPattern.Pattern,out p))continue;
             var tp=(TextPattern)p;
             if(tp.SupportedTextSelection==SupportedTextSelection.None)continue;
-            foreach(var range in tp.GetSelection()){
-                string text=range.GetText(-1);
-                if(!String.IsNullOrWhiteSpace(text))return text;
-            }
+            // All selected ranges of one provider, not every control on the desktop.
+            var ranges=tp.GetSelection();
+            Array.Sort(ranges,(a,b)=>a.CompareEndpoints(System.Windows.Automation.Text.TextPatternRangeEndpoint.Start,b,System.Windows.Automation.Text.TextPatternRangeEndpoint.Start));
+            var parts=new List<string>();
+            foreach(var range in ranges)parts.Add(range.GetText(-1));
+            var selected=JoinRanges(parts);
+            if(selected!=null)return selected;
         }
         return null;
     }

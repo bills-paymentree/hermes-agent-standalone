@@ -2,7 +2,16 @@
 const stackSelector = 'section[data-approval-stack][data-slot="tool-approval-stack"]'
 const cardSelector = 'article[data-slot="tool-approval-card"][data-request-id]:not([inert]):not([aria-hidden="true"])'
 const rootSelector = '[data-slot="composer-root"][data-mic-phase]'
+// Presentation only. The native composer owns all transitions and submission.
 const css = `
+@layer toolbarMic {
+ :root [data-slot="composer-root"]:is([data-mic-phase="review"],[data-mic-phase="sending"],[data-mic-phase="transcribing"]) :is(button.portal-composer-mic,button[aria-label="Dictate"],button[aria-label="Stop dictation"],button[aria-label="Turn off dictation"]):not([data-talk-end]) {
+   background:#007331!important;color:white!important;opacity:1!important;forced-color-adjust:none!important;transition:none!important;
+ }
+ :root [data-slot="composer-root"][data-mic-phase="recording"] :is(button.portal-composer-mic,button[aria-label="Stop dictation"],button[aria-label="Turn off dictation"]) {background:#c00!important;color:white!important;forced-color-adjust:none!important;transition:none!important}
+ :root [data-mic-phase="talk"] :is([data-dialogue-control="reader"],button.portal-composer-mic:not([data-talk-end])) {display:none!important}
+}
+
 [data-permission-dock] {position:fixed!important;z-index:29!important;max-width:none!important;box-sizing:border-box!important;padding:0!important;background:#000!important;color:#fff!important;forced-color-adjust:none;max-height:var(--pb-max)!important;overflow:auto!important;pointer-events:auto!important;isolation:isolate;border:2px solid white!important;border-radius:10px;}
 [data-permission-dock] [data-approval-activity]{display:none!important}
 [data-permission-binary]{background:#000!important;color:white!important;padding:8px!important;display:flex!important;flex-direction:column;gap:6px;user-select:text!important}
